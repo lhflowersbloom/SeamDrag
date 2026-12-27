@@ -14,6 +14,7 @@ internal sealed record Preferences
     public double OffsetMm { get; init; }
     public double GapMm { get; init; }
     public bool Animate { get; init; } = true;
+    public bool SmoothCursor { get; init; } = true;
     public string[] Excluded { get; init; } = [];
 
     internal static string[] Normalize(IEnumerable<string> names) => names

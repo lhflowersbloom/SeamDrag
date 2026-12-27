@@ -70,6 +70,9 @@ internal static class NativeMethods
     public const uint WM_HOTKEY = 0x0312;
     public const uint WM_USER = 0x0400;
     public const uint WM_APP_INVOKE = WM_USER + 101;
+    public const int WH_MOUSE_LL = 14;
+    public const uint WM_MOUSEMOVE = 0x0200;
+    public const uint LLMHF_INJECTED = 0x00000001;
 
     public const uint MOD_ALT = 0x0001;
     public const uint MOD_CONTROL = 0x0002;
@@ -133,6 +136,16 @@ internal static class NativeMethods
     }
 
     [StructLayout(LayoutKind.Sequential)]
+    public struct MSLLHOOKSTRUCT
+    {
+        public POINT pt;
+        public uint mouseData;
+        public uint flags;
+        public uint time;
+        public nuint dwExtraInfo;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     public struct MARGINS
     {
         public int cxLeftWidth;
@@ -186,6 +199,7 @@ internal static class NativeMethods
 
     public delegate bool MonitorEnumProc(nint hMonitor, nint hdcMonitor, ref RECT lprcMonitor, nint dwData);
     public delegate bool ConsoleCtrlDelegate(uint ctrlType);
+    public delegate nint LowLevelMouseProc(int nCode, nuint wParam, nint lParam);
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     public struct WNDCLASSEXW
@@ -355,6 +369,18 @@ internal static class NativeMethods
 
     [DllImport("user32.dll")]
     public static extern bool UnhookWinEvent(nint hWinEventHook);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern nint SetWindowsHookExW(int idHook, LowLevelMouseProc lpfn, nint hMod, uint dwThreadId);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern bool UnhookWindowsHookEx(nint hhk);
+
+    [DllImport("user32.dll")]
+    public static extern nint CallNextHookEx(nint hhk, int nCode, nuint wParam, nint lParam);
+
+    [DllImport("user32.dll")]
+    public static extern bool GetClipCursor(out RECT lpRect);
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     public static extern ushort RegisterClassExW(ref WNDCLASSEXW lpwcx);

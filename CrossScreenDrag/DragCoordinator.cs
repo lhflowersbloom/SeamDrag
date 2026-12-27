@@ -75,6 +75,7 @@ internal sealed class DragCoordinator : IDisposable
         _paused = paused;
         _settings = settings;
         _mapper.Calibrate(settings);
+        _cursorHook?.UpdateConfig(BuildSeamGeometry(), enabled: !paused && settings.SmoothCursor);
     });
 
     public void RefreshScreens() => Invoke(RebuildDisplays);
@@ -83,12 +84,14 @@ internal sealed class DragCoordinator : IDisposable
     {
         AbortCurrentSession("DisplayChange");
         if (_mapper.Refresh()) _canvas?.RebuildCanvases();
+        _cursorHook?.UpdateConfig(BuildSeamGeometry(), enabled: !_paused && _settings.SmoothCursor);
         _refreshPending = false;
         DisplaysChanged?.Invoke();
     }
     public event Action? DisplaysChanged;
     private readonly bool _trace;
     private readonly bool _selfTest;
+    private readonly SeamCursorHook? _cursorHook;
     internal POINT TestCursor;
     internal nint InputTestWindow { get; set; }
     internal DragSession? ActiveDrag => _session;
@@ -113,12 +116,22 @@ internal sealed class DragCoordinator : IDisposable
 
     public bool HotkeyRegistered { get; private set; }
     public bool HooksInstalled { get; private set; }
+    public bool CursorHookInstalled => _cursorHook?.IsInstalled == true;
+
+    private SeamGeometry BuildSeamGeometry() => new(
+        _mapper.IsDualMonitor,
+        _mapper.Left.Bounds,
+        _mapper.Right.Bounds,
+        _mapper.SeamPixelX,
+        _mapper.RightOriginY,
+        MonitorMapper.UnitHeight);
 
     public DragCoordinator(MonitorMapper mapper, bool trace = false, bool selfTest = false)
     {
         _mapper = mapper;
         _trace = trace;
         _selfTest = selfTest;
+        _cursorHook = selfTest ? null : new SeamCursorHook(BuildSeamGeometry(), enabled: false);
         _uiThread = new Thread(UiLoop)
         {
             IsBackground = true,
@@ -174,6 +187,7 @@ internal sealed class DragCoordinator : IDisposable
                     _canvas?.EndSession();
                     _session = null;
                     _disposed = true;
+                    _cursorHook?.Dispose();
                     SafetyGuard.RestoreAll("GlobalHotkey Ctrl+Alt+Shift+Q", revertPosition: false);
                     Environment.Exit(0);
                 }
@@ -507,7 +521,12 @@ internal sealed class DragCoordinator : IDisposable
         var rawCursor = curCursor;
         var preSide = _mapper.GetSideForPixelX(curCursor.X);
         bool crossed = preSide != s.TrackedCursorSide;
-        if (crossed || curCursor.X == _mapper.SeamPixelX - 1)
+        bool hookActive = !s.IsSimulatedTest && _cursorHook?.IsActive == true;
+        if (hookActive)
+        {
+            s.TrackedCursorSide = preSide;
+        }
+        else if (crossed || curCursor.X == _mapper.SeamPixelX - 1)
         {
             curCursor = _mapper.WarpCursorAcrossSeamIfNeeded(
                 curCursor,
@@ -1027,6 +1046,7 @@ internal sealed class DragCoordinator : IDisposable
         finally
         {
             _disposed = true;
+            _cursorHook?.Dispose();
             try
             {
                 PostThreadMessageW(_uiThreadId, WM_QUIT, 0, 0);

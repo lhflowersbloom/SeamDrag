@@ -90,6 +90,8 @@ internal static partial class Program
         }
         Console.WriteLine($"  全局紧急恢复退出热键 [Ctrl + Alt + Shift + Q]: {(coordinator.HotkeyRegistered ? "已就绪" : "注册失败")}");
         Console.WriteLine($"  WinEvent 拖动钩子监听: {(coordinator.HooksInstalled ? "已挂载" : "挂载失败")}");
+        if (!selfTest)
+            Console.WriteLine($"  全局光标跨缝钩子 (WH_MOUSE_LL): {(coordinator.CursorHookInstalled ? "已挂载" : "未挂载")}");
         Console.WriteLine("----------------------------------------------------------------");
 
         if (selfTest)
@@ -106,6 +108,7 @@ internal static partial class Program
             if (!TestCalibration(mapper, coordinator)) code = 2;
             if (!TestPauseAndExclusion(coordinator)) code = 2;
             if (!TestSnapAndCompatibility(mapper, coordinator)) code = 2;
+            if (!TestSeamCursorHook(mapper)) code = 2;
             if (!TrayApp.SmokeTest(coordinator, mapper)) code = 2;
             SafetyGuard.RestoreAll("SelfTestExit", revertPosition: false);
             return code;
@@ -412,6 +415,67 @@ internal static partial class Program
 
         bool pass = overlaySkip && snapPreserved && minWidthClamped && hiddenAborted;
         Console.WriteLine($"[Snap & compatibility] overlaySkip={overlaySkip} snapPreserved={snapPreserved} minWidthClamped={minWidthClamped} hiddenAborted={hiddenAborted} -> {(pass ? "PASS" : "FAIL")}");
+        return pass;
+    }
+
+    private static bool TestSeamCursorHook(MonitorMapper mapper)
+    {
+        int rt = mapper.Right.Bounds.Top;
+        var geom = new SeamGeometry(mapper.IsDualMonitor, mapper.Left.Bounds, mapper.Right.Bounds, mapper.SeamPixelX, 0, MonitorMapper.UnitHeight);
+        using var hook = new SeamCursorHook(geom, enabled: true, installOsHook: false);
+
+        // 1. 首次移动仅初始化追踪，不跳转
+        bool initWarp = hook.TryEvaluateMove(new POINT { X = 3838, Y = 630 }, geom, false, out _);
+
+        // 2. 重叠区左 -> 右，再右 -> 左往返
+        bool lrWarp = hook.TryEvaluateMove(new POINT { X = 3842, Y = 633 }, geom, false, out POINT lrTarget);
+        bool lrOk = lrWarp && lrTarget.X == 3842 && lrTarget.Y == rt + 422;
+        if (lrWarp) hook.CommitPosition(lrTarget, geom.SeamPixelX);
+        bool rlWarp = hook.TryEvaluateMove(new POINT { X = 3839, Y = rt + 422 }, geom, false, out POINT rlTarget);
+        bool rlOk = rlWarp && rlTarget.X == 3839 && Math.Abs(rlTarget.Y - 633) <= 1;
+        if (rlWarp) hook.CommitPosition(rlTarget, geom.SeamPixelX);
+
+        // 3. 上方盲区撞墙 + 原地持续右推 + 右->左返回盲区 + Win11 系统推挤
+        hook.UpdateConfig(geom, enabled: true);
+        _ = hook.TryEvaluateMove(new POINT { X = 3838, Y = 250 }, geom, false, out _);
+        bool wallWarp = hook.TryEvaluateMove(new POINT { X = 3839, Y = 250 }, geom, false, out POINT wallTarget);
+        bool wallOk = wallWarp && wallTarget.X == 3840 && wallTarget.Y == rt + 167;
+
+        hook.UpdateConfig(geom, enabled: true);
+        _ = hook.TryEvaluateMove(new POINT { X = 3839, Y = 250 }, geom, false, out _);
+        bool wallStickWarp = hook.TryEvaluateMove(new POINT { X = 3839, Y = 250 }, geom, false, out POINT wallStickTarget);
+        bool wallStickOk = wallStickWarp && wallStickTarget.X == 3840 && wallStickTarget.Y == rt + 167;
+
+        hook.UpdateConfig(geom, enabled: true);
+        _ = hook.TryEvaluateMove(new POINT { X = 3840, Y = rt + 167 }, geom, false, out _);
+        bool backDeadWarp = hook.TryEvaluateMove(new POINT { X = 3839, Y = rt + 167 }, geom, false, out POINT backDeadTarget);
+        bool backDeadOk = backDeadWarp && backDeadTarget.X <= 3838 && Math.Abs(backDeadTarget.Y - 250) <= 1;
+
+        hook.UpdateConfig(geom, enabled: true);
+        _ = hook.TryEvaluateMove(new POINT { X = 3838, Y = 250 }, geom, false, out _);
+        bool pushedWarp = hook.TryEvaluateMove(new POINT { X = 3842, Y = rt + 57 }, geom, false, out POINT pushedTarget);
+        bool pushedOk = pushedWarp && pushedTarget.X == 3842 && pushedTarget.Y == rt + 167;
+
+        // 4. 单屏 ClipCursor（游戏锁视角）时不跳转
+        hook.UpdateConfig(geom, enabled: true);
+        _ = hook.TryEvaluateMove(new POINT { X = 3838, Y = 630 }, geom, false, out _);
+        bool clipWarp = hook.TryEvaluateMove(new POINT { X = 3842, Y = 633 }, geom, cursorClippedToSingleMonitor: true, out _);
+
+        // 5. 非零 RightOriginY 校准偏移
+        double offsetUnits = 7.5 * mapper.UnitsPerMm;
+        var calGeom = geom with { RightOriginY = offsetUnits };
+        hook.UpdateConfig(calGeom, enabled: true);
+        _ = hook.TryEvaluateMove(new POINT { X = 3838, Y = 630 }, calGeom, false, out _);
+        bool calWarp = hook.TryEvaluateMove(new POINT { X = 3842, Y = 630 }, calGeom, false, out POINT calTarget);
+        int expectedCalY = rt + (int)Math.Round(((630.0 / 2160.0) - (offsetUnits / MonitorMapper.UnitHeight)) * 1440.0);
+        bool calOk = calWarp && calTarget.X == 3842 && Math.Abs(calTarget.Y - expectedCalY) <= 1;
+
+        // 6. UpdateConfig 重置追踪，下一次移动不误跳
+        hook.UpdateConfig(geom, enabled: true);
+        bool resetWarp = hook.TryEvaluateMove(new POINT { X = 3842, Y = 630 }, geom, false, out _);
+
+        bool pass = !initWarp && lrOk && rlOk && wallOk && wallStickOk && backDeadOk && pushedOk && !clipWarp && calOk && !resetWarp;
+        Console.WriteLine($"[SeamCursorHook] init={!initWarp} lr={lrOk} rl={rlOk} wall={wallOk} wallStick={wallStickOk} backDead={backDeadOk} pushed={pushedOk} clip={!clipWarp} cal={calOk} reset={!resetWarp} -> {(pass ? "PASS" : "FAIL")}");
         return pass;
     }
 

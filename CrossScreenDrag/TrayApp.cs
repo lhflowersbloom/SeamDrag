@@ -15,6 +15,7 @@ internal sealed class TrayApp : ApplicationContext
     private readonly Icon _off = MakeIcon(Color.DarkGray);
     private readonly ToolStripMenuItem _status = new() { Enabled = false };
     private readonly ToolStripMenuItem _toggle = new();
+    private readonly ToolStripMenuItem _smoothCursor = new("全局光标平滑跨屏");
     private readonly ToolStripMenuItem _startup = new("登录时启动（普通权限）");
     private Preferences _settings = Preferences.Load();
     private bool _paused;
@@ -47,6 +48,14 @@ internal sealed class TrayApp : ApplicationContext
         _menu.Items.Add(new ToolStripSeparator());
         _menu.Items.Add(_toggle);
         _toggle.Click += (_, _) => Toggle();
+        _menu.Items.Add(_smoothCursor);
+        _smoothCursor.Click += (_, _) => Guard(() =>
+        {
+            _settings = _settings with { SmoothCursor = !_settings.SmoothCursor };
+            _settings.Save();
+            _coordinator.Configure(_settings, _paused);
+            UpdateStatus();
+        });
         _menu.Items.Add("屏幕校准和应用排除…", null, (_, _) => Settings());
         _menu.Items.Add("重新检测显示器", null, (_, _) => { coordinator.RefreshScreens(); UpdateStatus(); });
         _menu.Items.Add(_startup);
@@ -76,6 +85,8 @@ internal sealed class TrayApp : ApplicationContext
         _tray.Text = $"SeamDrag · {state}";
         _status.Text = _mapper.IsDualMonitor ? $"{state}    {_mapper.Left.Bounds.Width} × {_mapper.Left.Bounds.Height}  /  {_mapper.Right.Bounds.Width} × {_mapper.Right.Bounds.Height}" : state;
         _toggle.Text = _paused ? "恢复跨屏拖动" : "暂停跨屏拖动";
+        _smoothCursor.Checked = _settings.SmoothCursor;
+        _smoothCursor.Enabled = !_paused && _mapper.IsDualMonitor;
         Guard(() => _startup.Checked = Preferences.Startup);
     }
 
@@ -97,7 +108,7 @@ internal sealed class TrayApp : ApplicationContext
         if (_dialog != null) { _dialog.Activate(); return; }
         var form = new Form { Text = "SeamDrag · 跨屏拖动设置", Icon = _on, StartPosition = FormStartPosition.CenterScreen,
             FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false,
-            AutoScaleMode = AutoScaleMode.Dpi, AutoScaleDimensions = new SizeF(96, 96), ClientSize = new Size(450, 390) };
+            AutoScaleMode = AutoScaleMode.Dpi, AutoScaleDimensions = new SizeF(96, 96), ClientSize = new Size(450, 422) };
         _dialog = form;
         form.FormClosed += (_, _) => _dialog = null;
         void LabelAt(int y, string text) => form.Controls.Add(new Label { Left = 22, Top = y, AutoSize = true, Text = text });
@@ -113,26 +124,27 @@ internal sealed class TrayApp : ApplicationContext
         var offset = Number(54, -60, 60, _settings.OffsetMm);
         LabelAt(97, "两块屏幕发光区域之间的间距（毫米）");
         var gap = Number(93, 0, 40, _settings.GapMm);
-        var transition = new CheckBox { Left = 22, Top = 135, AutoSize = true, Text = "骑缝松手时平滑贴边", Checked = _settings.Animate };
-        LabelAt(177, "排除的进程名（每行一个，如 game.exe）");
-        var excluded = new TextBox { Left = 22, Top = 205, Width = 403, Height = 108, Multiline = true, AcceptsReturn = true,
+        var smoothCursor = new CheckBox { Left = 22, Top = 135, AutoSize = true, Text = "全局光标平滑跨屏（单光标与拖动均生效）", Checked = _settings.SmoothCursor };
+        var transition = new CheckBox { Left = 22, Top = 165, AutoSize = true, Text = "骑缝松手时平滑贴边", Checked = _settings.Animate };
+        LabelAt(199, "排除的进程名（每行一个，如 game.exe）");
+        var excluded = new TextBox { Left = 22, Top = 227, Width = 403, Height = 108, Multiline = true, AcceptsReturn = true,
             ScrollBars = ScrollBars.Vertical, Lines = _settings.Excluded };
-        var reset = new Button { Left = 22, Top = 340, Width = 105, Height = 30, Text = "重置校准" };
+        var reset = new Button { Left = 22, Top = 368, Width = 105, Height = 30, Text = "重置校准" };
         reset.Click += (_, _) => { offset.Value = gap.Value = 0; };
-        var save = new Button { Left = 240, Top = 340, Width = 85, Height = 30, Text = "保存" };
-        var cancel = new Button { Left = 340, Top = 340, Width = 85, Height = 30, Text = "取消" };
+        var save = new Button { Left = 240, Top = 368, Width = 85, Height = 30, Text = "保存" };
+        var cancel = new Button { Left = 340, Top = 368, Width = 85, Height = 30, Text = "取消" };
         cancel.Click += (_, _) => form.Close();
         save.Click += (_, _) => Guard(() =>
         {
             var next = new Preferences { OffsetMm = (double)offset.Value, GapMm = (double)gap.Value,
-                Animate = transition.Checked, Excluded = Preferences.Normalize(excluded.Lines) };
+                Animate = transition.Checked, SmoothCursor = smoothCursor.Checked, Excluded = Preferences.Normalize(excluded.Lines) };
             next.Save();
             _settings = next;
             _coordinator.Configure(next, _paused);
             form.Close();
         });
         form.CancelButton = cancel;
-        form.Controls.AddRange([transition, excluded, reset, save, cancel]);
+        form.Controls.AddRange([smoothCursor, transition, excluded, reset, save, cancel]);
         form.Show();
     }
 
