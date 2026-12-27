@@ -13,7 +13,10 @@ All notable changes to SeamDrag are documented in this file.
 ### Changed
 - **体积与性能大幅优化**：单文件 `SeamDrag.exe` 从 **49.31 MB**（.NET 10 自包含）降至 **509 KB**（缩小约 99%），启动耗时降至约 **25 ms**，常驻内存约 **10 MB**。
 - **避免双重补偿**：`WH_MOUSE_LL` 钩子启用时，拖动步进不再重复执行事后 `SetCursorPos` 拉回。
-- 更新 `publish.cmd` 改为构建 Rust `x86_64-pc-windows-gnu` 发布包（保留 `CrossScreenDrag/` 作为 C# 参考）。
+- 更新 `publish.cmd` 改为构建 Rust `x86_64-pc-windows-gnu` 发布包。
+
+### Removed
+- 移除早期 C# / .NET 原型目录（`CrossScreenDrag/`、`Step1Verify/`）及对应启动脚本。
 
 ### Verified
 - `dist\portable\SeamDrag.exe --self-test` 全部通过（退出码 `0`），覆盖端到端像素拼接、鼠标跨缝补偿、中缝防爆炸、盲区往返、斜拖、System/Unaware DPI 落位、校准、暂停/排除、Snap 贴靠与兼容、SeamCursorHook 10 项以及托盘与设置窗。
