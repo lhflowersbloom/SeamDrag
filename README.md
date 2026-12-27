@@ -45,3 +45,12 @@ dist\portable\SeamDrag.exe --self-test
 
 - `seamdrag-rs/`：当前主工程（Rust + `windows-sys` 纯 Win32/DWM 实现）
 - [CHANGELOG.md](CHANGELOG.md)：版本更新记录
+
+## 致谢
+
+- **[LittleBigMouse](https://github.com/mgth/LittleBigMouse)**：为本项目的物理尺寸跨屏光标映射与 `WH_MOUSE_LL` 无缝跨缝拦截方案提供了重要启发。
+- **Antigravity & Gemini**：感谢在问题排查、架构设计、Rust 原生重构与文档编写过程中的全程协作与支持。
+
+## 许可证
+
+本项目基于 [MIT License](LICENSE) 开源。
